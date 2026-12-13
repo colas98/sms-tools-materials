@@ -113,3 +113,15 @@ class notebook(object):
         self.canvas.xview_moveto(0)
         self.canvas.yview_moveto(0)
         self._update_scroll_region()
+        self._grow_to_fit(fr)
+
+    def _grow_to_fit(self, fr):
+        # The canvas forces the tab to its own width, so a narrow window cuts
+        # off the rightmost fields. Widen the window (up to the screen) instead.
+        root = self.canvas.winfo_toplevel()
+        root.update_idletasks()
+        needed = fr.winfo_reqwidth() + self.v_scrollbar.winfo_reqwidth() + 20
+        current = root.winfo_width()
+        if current > 1 and current < needed:
+            width = min(needed, root.winfo_screenwidth() - 20)
+            root.geometry(f"{width}x{root.winfo_height()}")

@@ -8,7 +8,8 @@ matplotlib.rcParams["interactive"] = False
 
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
-from tkinter import BOTH, Frame, Tk, TOP, Toplevel
+import os
+from tkinter import BOTH, END, Entry, Frame, Tk, TOP, Toplevel
 from notebook import notebook  # window with tabs
 from dftModel_GUI_frame import *
 from stft_GUI_frame import *
@@ -54,7 +55,8 @@ def install_embedded_plot_viewer(root):
                 continue
 
             window = Toplevel(root)
-            window.title(fig._suptitle.get_text() if fig._suptitle else f"Plot {fig.number}")
+            plot_title = fig._suptitle.get_text() if fig._suptitle else f"Plot {fig.number}"
+            window.title(f"{WINDOW_LABEL} - {plot_title}" if WINDOW_LABEL else plot_title)
             window.minsize(640, 480)
 
             container = Frame(window)
@@ -118,8 +120,68 @@ def install_audio_button_style():
     tk.Button._sms_audio_style_installed = True
 
 
+def parse_args():
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        description="sms-tools models GUI. Optionally open a tab with its fields pre-filled.",
+        epilog=(
+            "example: python models_GUI.py --tab HPS --file speech-female.wav "
+            "window=blackman M=1025 N=2048 t=-100 minSineDur=0.1 minf0=100 maxf0=300 --compute --label E8"
+        ),
+    )
+    parser.add_argument("--tab", help="tab to open: " + ", ".join(TAB_NAMES))
+    parser.add_argument("--file", help="input sound (path, or a file name inside ../sounds)")
+    parser.add_argument("--compute", action="store_true", help="press Compute after filling the fields")
+    parser.add_argument("--label", help="name shown in the title of the main window and its plot windows")
+    parser.add_argument(
+        "params", nargs="*", metavar="name=value",
+        help="field values, named as in the *_function.py main() (window, M, N, t, ...)",
+    )
+    return parser.parse_args()
+
+
+def set_frame_fields(frame, input_file, params):
+    """Fill the widgets of a GUI frame. Field names match the frame attributes."""
+    if input_file:
+        path = input_file
+        if not os.path.isabs(path) and not os.path.exists(path):
+            path = os.path.join(frame.sounds_dir, path)
+        frame.filelocation.delete(0, END)
+        frame.filelocation.insert(0, os.path.abspath(path))
+
+    for item in params:
+        if "=" not in item:
+            raise SystemExit(f"parameter '{item}' must be name=value")
+        name, value = item.split("=", 1)
+        if name in ("window", "w_type"):
+            frame.w_type.set(value)
+            continue
+        widget = getattr(frame, name, None)
+        if widget is None or not hasattr(widget, "insert"):
+            fields = sorted(k for k, v in vars(frame).items() if isinstance(v, Entry) and k != "filelocation")
+            raise SystemExit(f"unknown field '{name}'. Available: window, {', '.join(fields)}")
+        widget.delete(0, END)
+        widget.insert(0, value)
+
+
+TAB_NAMES = ["DFT", "STFT", "Sine", "Harmonic", "Stochastic", "SPR", "SPS", "HPR", "HPS"]
+TAB_CLASSES = [
+    DftModel_frame, Stft_frame, SineModel_frame, HarmonicModel_frame, StochasticModel_frame,
+    SprModel_frame, SpsModel_frame, HprModel_frame, HpsModel_frame,
+]
+
+args = parse_args()
+tab_lookup = {name.lower(): i for i, name in enumerate(TAB_NAMES)}
+if args.tab is not None and args.tab.lower() not in tab_lookup:
+    raise SystemExit(f"unknown tab '{args.tab}'. Available: {', '.join(TAB_NAMES)}")
+if args.tab is None and (args.file or args.params or args.compute):
+    raise SystemExit("--file, name=value and --compute need --tab")
+
+WINDOW_LABEL = args.label
+
 root = Tk()
-root.title("sms-tools models GUI")
+root.title(f"{args.label} - sms-tools models GUI" if args.label else "sms-tools models GUI")
 install_audio_button_style()
 install_embedded_plot_viewer(root)
 nb = notebook(
@@ -127,17 +189,23 @@ nb = notebook(
 )  # make a few diverse frames (panels), each using the NB as 'master':
 
 # Frames are built lazily: only when the tab is first selected.
-f1 = Frame(nb()); nb.add_screen(f1, "DFT",        build_func=lambda f: DftModel_frame(f))
-f2 = Frame(nb()); nb.add_screen(f2, "STFT",       build_func=lambda f: Stft_frame(f))
-f3 = Frame(nb()); nb.add_screen(f3, "Sine",       build_func=lambda f: SineModel_frame(f))
-f4 = Frame(nb()); nb.add_screen(f4, "Harmonic",   build_func=lambda f: HarmonicModel_frame(f))
-f5 = Frame(nb()); nb.add_screen(f5, "Stochastic", build_func=lambda f: StochasticModel_frame(f))
-f6 = Frame(nb()); nb.add_screen(f6, "SPR",        build_func=lambda f: SprModel_frame(f))
-f7 = Frame(nb()); nb.add_screen(f7, "SPS",        build_func=lambda f: SpsModel_frame(f))
-f8 = Frame(nb()); nb.add_screen(f8, "HPR",        build_func=lambda f: HprModel_frame(f))
-f9 = Frame(nb()); nb.add_screen(f9, "HPS",        build_func=lambda f: HpsModel_frame(f))
+built_frames = {}
+tab_frames = []
+for name, cls in zip(TAB_NAMES, TAB_CLASSES):
+    fr = Frame(nb())
+    nb.add_screen(fr, name, build_func=lambda f, n=name, c=cls: built_frames.__setitem__(n, c(f)))
+    tab_frames.append(fr)
 
-nb.display(f1)
+if args.tab is None:
+    nb.display(tab_frames[0])
+else:
+    index = tab_lookup[args.tab.lower()]
+    name = TAB_NAMES[index]
+    nb.choice.set(index)
+    nb.display(tab_frames[index])
+    set_frame_fields(built_frames[name], args.file, args.params)
+    if args.compute:
+        root.after(300, built_frames[name].compute_model)
 
 fit_window_to_screen(root)
 root.mainloop()

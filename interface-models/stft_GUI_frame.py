@@ -84,6 +84,13 @@ class Stft_frame:
         self.compute = Button(self.parent, text="Compute", command=self.compute_model, font=("TkDefaultFont", 11, "bold"), padx=10, pady=4)
         self.compute.grid(row=6, column=0, padx=5, pady=(10, 2), sticky=W)
 
+        # BUTTONS TO COMPARE SEVERAL PARAMETER SETS IN ONE FIGURE
+        self.comparison = []
+        self.add_compare = Button(self.parent, text="Add to comparison", command=self.add_to_comparison)
+        self.add_compare.grid(row=6, column=0, padx=(110, 5), pady=(10, 2), sticky=W)
+        self.clear_compare = Button(self.parent, text="Clear comparison", command=self.clear_comparison)
+        self.clear_compare.grid(row=6, column=0, padx=(240, 5), pady=(10, 2), sticky=W)
+
         # BUTTON TO PLAY OUTPUT
         Label(self.parent, text="Output:").grid(
             row=7, column=0, sticky=W, padx=5, pady=(10, 15)
@@ -125,3 +132,30 @@ class Stft_frame:
 
         except ValueError as errorMessage:
             messagebox.showerror("Input values error", str(errorMessage))
+
+    def add_to_comparison(self):
+
+        try:
+            inputFile = self.filelocation.get()
+            window = self.w_type.get()
+            M = int(self.M.get())
+            N = int(self.N.get())
+            H = int(self.H.get())
+
+            key = (inputFile, window, M, N, H)
+            if any(r["key"] == key for r in self.comparison):
+                messagebox.showinfo("Comparison", "This parameter set is already in the comparison.")
+                return
+
+            result = stft_function.analyze(inputFile, window, M, N, H)
+            result["key"] = key
+            self.comparison.append(result)
+            stft_function.plot_comparison(self.comparison)
+
+        except ValueError as errorMessage:
+            messagebox.showerror("Input values error", str(errorMessage))
+
+    def clear_comparison(self):
+
+        self.comparison = []
+        stft_function.plot_comparison(self.comparison)

@@ -85,5 +85,67 @@ def main(inputFile=os.path.join(_sounds_dir, "piano.wav"), window="hamming", M=1
     plt.show()
 
 
+COMPARE_FIG_LABEL = "STFT comparison"
+
+
+def analyze(inputFile, window, M, N, H):
+    """Compute the STFT for one parameter set and return everything needed to plot it."""
+    fs, x = UF.wavread(inputFile)
+    w = get_window(window, M)
+    mX, pX = STFT.stftAnal(x, w, N, H)
+    return {"file": os.path.basename(inputFile), "window": window, "M": M, "N": N, "H": H,
+            "fs": fs, "mX": mX, "pX": pX}
+
+
+def plot_comparison(results, maxplotfreq=5000.0):
+    """
+    Draw every analysed configuration side by side in a single (reused) figure:
+    one column per configuration, rows = magnitude spectrogram and phase derivative.
+    All magnitude spectrograms share the same colour scale (dB) for a fair comparison.
+    """
+    fig = plt.figure(COMPARE_FIG_LABEL)
+    fig.clf()
+    fig.set_layout_engine("constrained")
+    if not results:
+        fig.canvas.draw_idle()
+        return
+
+    ncols = len(results)
+    fig.set_size_inches(max(4.5 * ncols, 9), 6, forward=True)
+    axes = fig.subplots(2, ncols, squeeze=False, sharey=True)
+
+    # common dB range over the plotted frequency band of every configuration
+    vmax = max(r["mX"][:, : int(r["N"] * maxplotfreq / r["fs"]) + 1].max() for r in results)
+    vmin = vmax - 80.0
+    same_file = len({r["file"] for r in results}) == 1
+
+    for col, r in enumerate(results):
+        fs, N, H, M = r["fs"], r["N"], r["H"], r["M"]
+        title = f"{r['window']}  M={M}  N={N}  H={H}"
+        if not same_file:
+            title = f"{r['file']}\n" + title
+        res = f"Δf = fs/N = {fs / N:.1f} Hz   Δt = H/fs = {1000 * H / fs:.1f} ms"
+
+        ax = axes[0, col]
+        PH.plot_spectrogram(ax, r["mX"], fs, N, H, max_plot_freq=maxplotfreq, title=title + "\n" + res)
+        ax.collections[-1].set_clim(vmin, vmax)
+        if col > 0:
+            ax.set_ylabel("")
+
+        ax = axes[1, col]
+        n_bins = int(N * maxplotfreq / fs) + 1
+        phase_diff = np.diff(r["pX"][:, :n_bins], axis=1)
+        bin_freq = fs * np.arange(n_bins - 1) / N
+        PH.plot_spectrogram(ax, phase_diff, fs, N, H, max_plot_freq=maxplotfreq,
+                            title="phase spectrogram (derivative)", bin_freq=bin_freq)
+        if col > 0:
+            ax.set_ylabel("")
+
+    fig.colorbar(axes[0, -1].collections[-1], ax=list(axes[0, :]), label="dB", pad=0.01)
+    plt.ion()
+    plt.show()
+    fig.canvas.draw_idle()
+
+
 if __name__ == "__main__":
     main()

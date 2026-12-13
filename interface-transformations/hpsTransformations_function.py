@@ -149,6 +149,11 @@ def transformation_synthesis(
     # hop size (has to be 1/4 of Ns)
     H = 128
 
+    # inactive harmonics have hmag = 0 dB; harmonicFreqScaling uses the last
+    # harmonic as the timbre envelope value at fs/2, so set them to -100 dB to
+    # avoid loud spurious high harmonics when timbrePreservation = 1
+    hmag = np.where(hfreq > 0, hmag, -100.0)
+
     # frequency scaling of the harmonics
     hfreqt, hmagt = HT.harmonicFreqScaling(
         hfreq, hmag, freqScaling, freqStretching, timbrePreservation, fs

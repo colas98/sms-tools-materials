@@ -86,7 +86,10 @@ def main(
     numFrames = stocEnv.shape[0]
     sizeEnv = stocEnv.shape[1]
     frame_time = H * np.arange(numFrames) / float(fs)
-    binFreq = (0.5 * fs) * np.arange(sizeEnv) / sizeEnv
+    # sms-tools >= 1.2 stores the stochastic envelope on a uniform MEL grid (melScale=1 by default):
+    # convert its bins back to Hz, otherwise the background is drawn too high under the tracks
+    from smstools.models.stochasticModel import hertz_to_mel, mel_to_hertz
+    binFreq = mel_to_hertz(hertz_to_mel(0.5 * fs) * np.arange(sizeEnv) / sizeEnv)
     tracks = tfreq * np.less(tfreq, maxplotfreq) if tfreq.shape[1] > 0 else None
     PH.plot_spectrogram_with_tracks(
         plt.gca(), stocEnv, tracks if tracks is not None else np.zeros_like(stocEnv),

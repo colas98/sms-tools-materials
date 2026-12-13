@@ -53,9 +53,9 @@ def apply_responsive_grid(container):
         row = int(child.grid_info().get("row", 0))
         rows.setdefault(row, []).append((index, child))
 
-    max_columns = 1
     stretch_columns = set()
     separators = []
+    sorted_rows = []
 
     for row in sorted(rows):
         row_items = sorted(rows[row], key=_row_sort_key)
@@ -64,22 +64,38 @@ def apply_responsive_grid(container):
         if len(row_widgets) == 1 and isinstance(row_widgets[0], Frame):
             separators.append((row, row_widgets[0]))
             continue
+        sorted_rows.append((row, row_widgets))
 
-        for logical_column, widget in enumerate(row_widgets):
+    max_columns = max([1] + [len(widgets) for _, widgets in sorted_rows])
+
+    for row, row_widgets in sorted_rows:
+        # A long label (or a lone entry) in a row with fewer widgets than the
+        # widest row spans the spare columns, so it does not widen column 0
+        # and push the short parameter fields out of the window.
+        spare = max_columns - len(row_widgets)
+        first = row_widgets[0]
+        span_first = spare > 0 and (
+            (isinstance(first, Label) and len(str(first.cget("text"))) > 30)
+            or (isinstance(first, Entry) and len(row_widgets) == 1)
+        )
+
+        column = 0
+        for position, widget in enumerate(row_widgets):
             info = widget.grid_info()
             pady = _normalize_padding(info.get("pady", 0))
+            columnspan = spare + 1 if (position == 0 and span_first) else 1
             widget.grid_configure(
                 row=row,
-                column=logical_column,
+                column=column,
+                columnspan=columnspan,
                 padx=(5, 5),
                 pady=pady,
                 sticky=_default_sticky(widget),
             )
 
-            if isinstance(widget, (Entry, Menubutton)):
-                stretch_columns.add(logical_column)
-
-        max_columns = max(max_columns, len(row_widgets))
+            if isinstance(widget, (Entry, Menubutton)) and columnspan == 1:
+                stretch_columns.add(column)
+            column += columnspan
 
     for row, widget in separators:
         pady = _normalize_padding(widget.grid_info().get("pady", 0))

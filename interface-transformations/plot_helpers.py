@@ -60,6 +60,9 @@ def plot_spectrogram_with_tracks(ax, mX, tracks, fs, N, H, time_offset=0.0, max_
     tracks_plot = np.array(tracks, copy=True)
     tracks_plot[tracks_plot <= 0] = np.nan
     tracks_plot[tracks_plot > max_plot_freq] = np.nan
+    # harmonic and stochastic analyses can differ by a frame: plot the common part
+    n = min(len(track_times), tracks_plot.shape[0])
+    track_times, tracks_plot = track_times[:n], tracks_plot[:n]
     ax.plot(track_times, tracks_plot, color=track_color, linewidth=track_linewidth, alpha=track_alpha)
 
 def plot_frequency_tracks(ax, tracks, fs, H, time_offset=0.0, title="frequency tracks", xlabel="time (sec)", ylabel="frequency (Hz)", max_freq=None, linewidth=0.8, color=None, alpha=1.0):

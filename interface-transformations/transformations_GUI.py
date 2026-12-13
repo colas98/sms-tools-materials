@@ -9,7 +9,8 @@ matplotlib.rcParams["interactive"] = False
 
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
-from tkinter import BOTH, Frame, Tk, TOP, Toplevel
+import os
+from tkinter import BOTH, END, Entry, Frame, Tk, TOP, Toplevel
 from notebook import notebook  # window with tabs
 from stftMorph_GUI_frame import *
 from sineTransformations_GUI_frame import *
@@ -52,7 +53,8 @@ def install_embedded_plot_viewer(root):
                 continue
 
             window = Toplevel(root)
-            window.title(fig._suptitle.get_text() if fig._suptitle else f"Plot {fig.number}")
+            plot_title = fig._suptitle.get_text() if fig._suptitle else f"Plot {fig.number}"
+            window.title(f"{WINDOW_LABEL} - {plot_title}" if WINDOW_LABEL else plot_title)
             window.minsize(640, 480)
 
             container = Frame(window)
@@ -116,8 +118,69 @@ def install_audio_button_style():
     tk.Button._sms_audio_style_installed = True
 
 
+def parse_args():
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        description="sms-tools transformations GUI. Optionally open a tab with its fields pre-filled.",
+        epilog=(
+            "example: python transformations_GUI.py --tab HPS --file speech-female.wav "
+            "window=blackman M=1025 \"freqScaling=[0, 1.5, 1, 1.5]\" --analyze --transform --label E8"
+        ),
+    )
+    parser.add_argument("--tab", help="tab to open: " + ", ".join(TAB_NAMES))
+    parser.add_argument("--file", help="input sound (path, or a file name inside ../sounds)")
+    parser.add_argument("--analyze", action="store_true", help="press the Analysis/Synthesis button")
+    parser.add_argument("--transform", action="store_true", help="press Apply Transformation (after --analyze)")
+    parser.add_argument("--label", help="name shown in the title of the main window and its plot windows")
+    parser.add_argument(
+        "params", nargs="*", metavar="name=value",
+        help="field values, named as the frame attributes (window, M, N, t, ..., freqScaling, timeScaling, ...)",
+    )
+    return parser.parse_args()
+
+
+def set_frame_fields(frame, input_file, params):
+    """Fill the widgets of a GUI frame. Field names match the frame attributes."""
+    if input_file:
+        path = input_file
+        if not os.path.isabs(path) and not os.path.exists(path):
+            path = os.path.join(getattr(frame, "sounds_dir", ""), path)
+        frame.filelocation.delete(0, END)
+        frame.filelocation.insert(0, os.path.abspath(path))
+
+    for item in params:
+        if "=" not in item:
+            raise SystemExit(f"parameter '{item}' must be name=value")
+        name, value = item.split("=", 1)
+        if name in ("window", "w_type"):
+            frame.w_type.set(value)
+            continue
+        widget = getattr(frame, name, None)
+        if not isinstance(widget, Entry):
+            fields = sorted(k for k, v in vars(frame).items() if isinstance(v, Entry) and k != "filelocation")
+            raise SystemExit(f"unknown field '{name}'. Available: window, {', '.join(fields)}")
+        widget.delete(0, END)
+        widget.insert(0, value)
+
+
+TAB_NAMES = ["STFT Morph", "Sine", "Harmonic", "Stochastic", "HPS", "HPS Morph"]
+TAB_CLASSES = [
+    StftMorph_frame, SineTransformations_frame, HarmonicTransformations_frame,
+    StochasticTransformations_frame, HpsTransformations_frame, HpsMorph_frame,
+]
+
+args = parse_args()
+tab_lookup = {name.lower(): i for i, name in enumerate(TAB_NAMES)}
+if args.tab is not None and args.tab.lower() not in tab_lookup:
+    raise SystemExit(f"unknown tab '{args.tab}'. Available: {', '.join(TAB_NAMES)}")
+if args.tab is None and (args.file or args.params or args.analyze or args.transform):
+    raise SystemExit("--file, name=value, --analyze and --transform need --tab")
+
+WINDOW_LABEL = args.label
+
 root = Tk()
-root.title("sms-tools transformations GUI")
+root.title(f"{args.label} - sms-tools transformations GUI" if args.label else "sms-tools transformations GUI")
 
 # Set larger default window size
 root.geometry("1200x800")
@@ -131,15 +194,41 @@ nb = notebook(root, TOP)
 nb.rb_fr.pack(side=TOP, fill=X)
 nb.screen_container.pack(fill=BOTH, expand=1)
 
-# Frames are built lazily: only when the tab is first selected.
-f1 = Frame(nb()); nb.add_screen(f1, "STFT Morph",  build_func=lambda f: StftMorph_frame(f).pack(fill=BOTH, expand=True))
-f2 = Frame(nb()); nb.add_screen(f2, "Sine",         build_func=lambda f: SineTransformations_frame(f).pack(fill=BOTH, expand=True))
-f3 = Frame(nb()); nb.add_screen(f3, "Harmonic",     build_func=lambda f: HarmonicTransformations_frame(f))
-f4 = Frame(nb()); nb.add_screen(f4, "Stochastic",   build_func=lambda f: StochasticTransformations_frame(f))
-f5 = Frame(nb()); nb.add_screen(f5, "HPS",          build_func=lambda f: HpsTransformations_frame(f))
-f6 = Frame(nb()); nb.add_screen(f6, "HPS Morph",    build_func=lambda f: HpsMorph_frame(f))
 
-nb.display(f1)
+def build_tab(parent, name, cls):
+    obj = cls(parent)
+    if isinstance(obj, Frame):  # some tabs are Frame subclasses that must be packed
+        obj.pack(fill=BOTH, expand=True)
+    built_frames[name] = obj
+
+
+# Frames are built lazily: only when the tab is first selected.
+built_frames = {}
+tab_frames = []
+for name, cls in zip(TAB_NAMES, TAB_CLASSES):
+    fr = Frame(nb())
+    nb.add_screen(fr, name, build_func=lambda f, n=name, c=cls: build_tab(f, n, c))
+    tab_frames.append(fr)
+
+if args.tab is None:
+    nb.display(tab_frames[0])
+else:
+    index = tab_lookup[args.tab.lower()]
+    name = TAB_NAMES[index]
+    nb.choice.set(index)
+    nb.display(tab_frames[index])
+    frame = built_frames[name]
+    set_frame_fields(frame, args.file, args.params)
+
+    def run_actions():
+        if args.analyze:
+            frame.analysis()
+        if args.transform:
+            frame.transformation_synthesis()
+
+    if args.analyze or args.transform:
+        root.after(300, run_actions)
 
 fit_window_to_screen(root)
+nb._grow_to_fit(nb.active_fr)
 root.mainloop()
